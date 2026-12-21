@@ -83,7 +83,7 @@ audit logging.
 | 💼 **Semantic Job Matching** | Real jobs synced from Jooble are embedded and ranked against the CV with cosine similarity; each match includes a match score, missing skills, and an AI explanation |
 | 🗺️ **Career Roadmap** | The CV embedding retrieves the best-fit roadmap template, then the LLM personalizes it into gap-driven, priority-ordered steps with seniority progression and progress tracking |
 | 🎤 **Mock Interviews** | Choose a track, difficulty, and target role; questions stream in real time and adapt to previous answers, hints are available, and sessions end with a validated scorecard and PDF report |
-| 💬 **AI Career Assistant** | A function-calling agent with tools bound to the candidate's data: `get_recommended_jobs`, `get_personal_roadmap`, `analyze_cv`, and `get_user_profile` |
+| 💬 **AI Career Assistant** | An agent orchestrator ("Coach") that plans and calls tools in a bounded loop — `get_recommended_jobs`, `get_personal_roadmap`, `analyze_cv`, and `get_user_profile` — with persistent multi-session history and visible tool-call badges |
 | 📑 **PDF Reports** | Download CV analysis reports, roadmap reports, and a polished "modified CV" PDF |
 | 🔔 **Notifications** | In-app notifications with unread counts, mark-as-read, and admin broadcasts |
 | 💳 **Subscriptions & Payments** | Plans with usage limits, Fawaterak checkout, payment confirmation, webhooks, invoices, payment history, and cancellation |
@@ -109,21 +109,54 @@ audit logging.
 
 ## Screenshots
 
-| Landing page | Interactive career demo |
+### Candidate Dashboard
+
+![Candidate dashboard](screenshots/03-dashboard.png)
+
+> A live snapshot of the candidate's trajectory: CV score, roadmap progress,
+> interview readiness, skills gap bars, and the next recommended actions.
+
+### CV Analysis
+
+![CV analysis](screenshots/04-cv-analysis.png)
+
+> Upload a CV once and get an overall score, per-dimension breakdowns (keyword
+> match, impact statements, formatting, leadership signals), strengths, and
+> prioritized improvement suggestions.
+
+| Job Matches | Career Roadmap |
 | :---: | :---: |
-| ![Landing page](screenshots/01-landing-hero.png) | ![Interactive demo](screenshots/02-interactive-demo.png) |
+| ![Job matches](screenshots/05-job-matches.png) | ![Career roadmap](screenshots/06-career-roadmap.png) |
+| Real jobs ranked by semantic fit, each with a match score, explanation, and missing skills | Gap-driven, priority-ordered steps with seniority progression and progress tracking |
+
+| Skills Gap Analysis | Mock Interview |
+| :---: | :---: |
+| ![Skills gap analysis](screenshots/07-skills-gap.png) | ![Mock interview](screenshots/08-mock-interview.png) |
+| CV skills compared against the target role, with prioritized gaps | Adaptive, streamed interview questions with hints and a validated scorecard |
+
+### AI Career Assistant
+
+![AI career assistant](screenshots/09-ai-assistant.png)
+
+> The "Coach" agent widget — a floating assistant that answers questions and
+> calls real tools against the candidate's own data, with past sessions and
+> suggested prompts.
+
+### Admin Dashboard
+
+![Admin dashboard](screenshots/10-admin-dashboard.png)
+
+> The admin back office: platform KPIs, revenue and subscription metrics, quick
+> access to user, job, roadmap, interview, payment, and chat moderation tools,
+> audit logs, reports, and system health checks.
+
+### Interactive Landing Demo
+
+![Interactive career demo](screenshots/02-interactive-demo.png)
 
 > The landing page features an interactive 7-step "see it in action" demo with
 > four preset candidate profiles, scroll-driven storytelling, dark/light themes,
 > and a fully responsive layout.
-
-<!--
-  Add more screenshots to /screenshots and reference them here, for example:
-
-  | Candidate dashboard | Mock interview | Admin dashboard |
-  | :---: | :---: | :---: |
-  | ![Dashboard](screenshots/03-dashboard.png) | ![Interview](screenshots/04-interview.png) | ![Admin](screenshots/05-admin.png) |
--->
 
 ---
 
@@ -215,7 +248,7 @@ top of each other, with the candidate's CV as shared context.
 | Job matching | Embeddings + cosine similarity + LLM explanation | Understands meaning, not just keywords |
 | Career roadmap | Embedding retrieval over curated templates + LLM personalization | Grounded plans based on approved content |
 | Mock interviews | SSE streaming + adaptive context + validated scorecards | Natural conversation with reliable output |
-| Chat assistant | Function calling (agent loop) | Real actions on user data, not a scripted chatbot |
+| Chat assistant | Function-calling agent orchestrator (bounded loop) | Real actions on user data, not a scripted chatbot |
 
 ### 1. CV Intelligence
 
@@ -273,36 +306,101 @@ track + difficulty + target role
 If the LLM fails after retries, a curated fallback question keeps the
 interview moving instead of breaking the session.
 
-### 5. Agentic Chat Assistant
+### 5. Agentic Chat Assistant (Agent Orchestrator + Tool Calling)
+
+"Coach" is not a scripted chatbot — it is a **function-calling agent loop**.
+The model reasons about the user's question, decides whether it needs live
+data, calls one or more tools, observes the JSON results, and either calls
+another tool or produces a grounded final answer. Every step is orchestrated,
+bounded, persisted, and auditable.
 
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant A as API
-    participant L as LLM
-    participant S as Services
+    participant API as ChatController
+    participant ORC as ChatAssistantService
+    participant DB as SQL Server
+    participant LLM as gpt-4o-mini
+    participant TOOL as AgentToolExecutor
 
-    U->>A: POST /api/chat/sessions/{id}/messages
-    A->>L: conversation + tool definitions
-    L-->>A: tool call (e.g. get_recommended_jobs)
-    A->>S: execute tool for the current user
-    S-->>A: JSON result
-    A->>L: tool result
-    L-->>A: final answer
-    A-->>U: assistant message (+ tools used)
+    U->>API: POST /api/chat/sessions/{id}/messages
+    API->>ORC: SendMessageAsync(userId, sessionId, message)
+    ORC->>DB: Load session + messages, verify ownership
+    ORC->>ORC: Rehydrate OpenAI history incl. tool calls and results
+    ORC->>DB: Save user message, auto-title session
+
+    loop Agent loop, max 5 iterations, 30s timeout per LLM call
+        ORC->>LLM: Conversation + 4 tool definitions
+        alt Tool call requested
+            LLM-->>ORC: tool call(s)
+            ORC->>DB: Persist assistant tool-calls JSON
+            ORC->>TOOL: ExecuteAsync(userId, toolName, args)
+            TOOL->>TOOL: Dispatch to existing BLL service
+            TOOL-->>ORC: JSON result or error JSON
+            ORC->>DB: Persist tool result with ToolCallId and ToolName
+        else Final answer
+            LLM-->>ORC: Assistant message
+            ORC->>DB: Persist assistant message
+            ORC-->>API: Session DTO with toolsUsed
+            API-->>U: Rendered answer + tool badges
+        end
+    end
+
+    Note over ORC,U: LLM failure or iteration limit returns a friendly fallback
 ```
 
-Available tools:
+**How the orchestrator works:**
 
-| Tool | Returns |
+| Step | What happens |
 | :--- | :--- |
-| `get_recommended_jobs` | Top job matches with scores, explanations, and missing skills |
-| `get_personal_roadmap` | Priority-ordered steps and the skills gap analysis |
-| `analyze_cv` | The candidate's CV feedback |
-| `get_user_profile` | Name, email, career goal, and whether a CV is uploaded |
+| **1. Ownership check** | The session is loaded with `Id == sessionId && UserId == userId`; another user's session can never be read or written |
+| **2. Context rehydration** | The last **20 messages** are rebuilt into typed OpenAI messages, restoring persisted tool-call JSON, tool-call IDs, and tool results so the model remembers earlier tool calls across turns |
+| **3. Auto-titling** | The first message becomes the session title (first 50 characters) |
+| **4. Bounded agent loop** | Up to **5 iterations**; each LLM call has a **30s timeout**, `temperature 0.4`, and an **800-token** output cap |
+| **5. Tool dispatch** | On `FinishReason.ToolCalls`, the tool-call JSON is persisted, each tool runs through `AgentToolExecutor`, and the JSON result is appended for the next iteration |
+| **6. Final answer** | A non-tool completion is persisted and returned; the DTO strips internal tool rows and attaches `toolsUsed` to the assistant message |
+| **7. Failure recovery** | LLM exceptions are logged and replaced with a friendly persisted fallback; hitting the iteration cap returns a rephrase prompt; tool errors never throw to the client |
+| **8. Persistence** | Every user, assistant, and tool message is stored in `ChatMessages` with a deterministic `OrderIndex`, and the session timestamp is refreshed |
 
-Sessions and every message (user, assistant, and tool) are persisted, so the
-agent keeps context across conversations.
+**Tools available to the agent:**
+
+| Tool | Delegates to | Returns | Example prompt |
+| :--- | :--- | :--- | :--- |
+| `get_recommended_jobs` | `IJobRecommendationService` | Top matches with scores, explanations, missing skills, and external URLs | "Find me .NET jobs" |
+| `get_personal_roadmap` | `IUserRoadmapService` | Target role, seniority gap, ordered steps, and skills gap analysis | "Show me the Backend roadmap" |
+| `analyze_cv` | `ICvFeedbackService` | Overall score, top 5 prioritized suggestions, strengths, and missing keywords | "Analyze my CV" |
+| `get_user_profile` | `IUserService` | Name, email, career goal, `hasCV` flag, and roles | "What's my career goal?" |
+
+**Guardrails and limits:**
+
+- **No `userId` from the LLM.** Tools take zero parameters; the executor binds
+  every call to the `userId` extracted from the JWT. The model cannot request
+  another user's data, which makes cross-tenant IDOR impossible by design.
+- **Grounded answers only.** The system prompt forbids inventing jobs,
+  roadmaps, or CV feedback, forbids claiming a tool was used unless it actually
+  returned, requires matching the user's language (English or Arabic), and
+  declines medical/legal/financial advice.
+- **Errors are data, not crashes.** Known exceptions become
+  `{ "error": "..." }` for the model to explain; unexpected exceptions are
+  logged and masked as `Tool '<name>' failed temporarily.` before being fed
+  back to the LLM.
+- **Bounded cost and latency.** 5 iterations, 30s per call, 800 output tokens,
+  20-message history window, and low temperature keep agent runs predictable.
+- **Safe rendering.** Assistant Markdown is sanitized with DOMPurify before
+  display; internal tool rows are never exposed to the client.
+- **Moderation.** Sessions are user-scoped, and admins can review assistant
+  conversations in the **Chat Moderation** screen.
+
+**Frontend experience:**
+
+- Floating "Coach" widget for authenticated users, with past sessions, new chat,
+  auto-generated titles, and relative timestamps.
+- Four starter prompt chips: "Find me .NET jobs", "Analyze my CV", "Show me the
+  Backend roadmap", and "What's my career goal?".
+- Optimistic user bubbles, rotating progress labels ("Thinking…", "Searching
+  jobs…", "Analyzing CV…"), and 60s client timeout for agent turns.
+- Tool badges with icons under each answer showing exactly which tools were
+  executed; 2,000-character input limit and Enter-to-send handling.
 
 ### 6. Reliability & Cost Controls
 
@@ -312,6 +410,8 @@ agent keeps context across conversations.
 - **Embed-once indexing** for roadmap templates and incremental indexing for jobs.
 - **Fail-closed authorization** so new endpoints are protected by default.
 - **Streaming** via Server-Sent Events for interview answers.
+- **Bounded agent loops** (5 iterations, 30s timeouts, 800-token cap) with
+  persisted tool transcripts, JSON error results, and friendly fallbacks.
 
 ---
 
@@ -447,7 +547,8 @@ npm test
 The **67 backend tests** focus on business logic: authentication, CV feedback,
 skill extraction, job recommendations, roadmap generation, mock interviews,
 subscriptions and limits, Fawaterak payment flows and token handling, admin
-subscription operations, and the chat assistant.
+subscription operations, and chat assistant session lifecycle
+(`ChatAssistantServiceTests`).
 
 ---
 
@@ -494,6 +595,11 @@ Frontend production API URL: `frontend/src/environments/environment.prod.ts`.
   backed by hash validation, payment status transitions, and audit logging.
 - **Vectors in a relational database.** Embeddings are stored as JSON `float[]`
   in SQL Server with a custom `ValueComparer` for change tracking.
+- **Agent autonomy without losing control.** The chat assistant runs an
+  LLM-driven tool loop, but every tool is argument-free and bound to the JWT
+  user, iterations and timeouts are capped, and every tool call is persisted —
+  so the model can act on real data without roaming outside the user's account
+  or the request budget.
 - **One profile, many AI features.** All pipelines share the candidate's CV,
   target role, and roadmap so the product feels coherent rather than like
   separate demos.
