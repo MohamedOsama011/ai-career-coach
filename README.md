@@ -15,6 +15,7 @@ personalized roadmap, and practice adaptive mock interviews — all in one place
 [![Vercel](https://img.shields.io/badge/Deployed_on-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://ai-career-coach-nc2y.vercel.app)
 
 [🌐 Live Demo](https://ai-career-coach-nc2y.vercel.app) ·
+[▶ Watch Demo](https://drive.google.com/file/d/10NHeSOKbeEpBoNDr-Ev9AhfrHcjUw9n5/view?usp=sharing) ·
 [🐛 Report an Issue](https://github.com/MohamedOsama011/ai-career-coach/issues) ·
 [💡 Request a Feature](https://github.com/MohamedOsama011/ai-career-coach/issues)
 
@@ -32,6 +33,7 @@ personalized roadmap, and practice adaptive mock interviews — all in one place
 - [Overview](#overview)
 - [Features](#features)
 - [Screenshots](#screenshots)
+- [Demo Video](#demo-video)
 - [Tech Stack](#tech-stack)
 - [Architecture](#architecture)
 - [AI Engineering](#ai-engineering)
@@ -157,6 +159,28 @@ audit logging.
 > The landing page features an interactive 7-step "see it in action" demo with
 > four preset candidate profiles, scroll-driven storytelling, dark/light themes,
 > and a fully responsive layout.
+
+---
+
+## Demo Video
+
+[![Watch the AI Career Coach demo](screenshots/11-demo-video.jpg)](https://drive.google.com/file/d/10NHeSOKbeEpBoNDr-Ev9AhfrHcjUw9n5/view?usp=sharing)
+
+> A 2-minute walkthrough of the live platform (1080p, with audio). Click the
+> thumbnail to watch on Google Drive.
+
+**What the demo covers:**
+
+- Uploading a CV and generating AI feedback: overall score, per-dimension
+  scores, prioritized suggestions, strengths, and missing keywords
+- Semantic job matching with match scores, explanations, and skills to develop
+- A personalized career roadmap with seniority progression, ordered steps, and
+  PDF export
+- An adaptive mock interview with progress tracking, hints, and follow-up
+  questions
+- Subscription plans and billing
+- The "Coach" AI assistant widget, including suggested prompts and past sessions
+- The admin back office: job sync and management, plus broadcast notifications
 
 ---
 
